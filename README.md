@@ -13,7 +13,7 @@ RestSim serves fake REST API responses to Android (POS) apps from your laptop. N
 
 ## Quick start
 
-1. Download the zip (Windows) or tar.gz (Linux) from the [Releases](../../releases) page and unpack it.
+1. Download the zip (Windows) or tar.gz (Linux) from the [Releases](../../releases) page, or from the Artifacts of the latest **Build executables** run in the Actions tab, and unpack it.
 2. Run `restsim.exe` (Windows) or `./restsim` (Linux). The UI opens at <http://localhost:7000>.
 3. Pick a profile, set the port, base path and endpoints, then click **Start server**.
 4. Connect the laptop and the Android device to the same Wi-Fi. In the app, use the base URL shown in the UI, for example `http://192.168.1.20:8081/v1/devices/`.
@@ -102,7 +102,9 @@ go test -race ./...         # tests (real TCP clients check each failure type)
 scripts/build.sh v0.1.0     # Windows and Linux packages in dist/
 ```
 
-Pushing a tag like `v0.1.0` runs the Release workflow, which builds the packages and publishes a GitHub release.
+Every push to main (and every pull request) runs the **Build executables** workflow. Open the run in the Actions tab and download the Windows zip or Linux tar.gz from its Artifacts section. You can also start it by hand with **Run workflow**.
+
+To publish a GitHub release, create a release with a new tag like `v0.1.0` (Releases > Draft a new release) or push the tag. The Release workflow then builds the packages and attaches them to the release.
 
 ```
 main.go               command line and UI server

@@ -141,8 +141,10 @@ func (p *Profile) Normalize() {
 		if e.Responses == nil {
 			e.Responses = []Response{}
 		}
+		names := map[string]bool{}
 		for j := range e.Responses {
 			r := &e.Responses[j]
+			r.Name = uniqueName(strings.TrimSpace(r.Name), names)
 			if r.Kind == "" {
 				r.Kind = KindHTTP
 			}
@@ -235,4 +237,17 @@ func validMethod(m string) bool {
 		}
 	}
 	return false
+}
+
+// uniqueName returns name, or "name 2", "name 3"... if it is already used, and marks it used.
+func uniqueName(name string, used map[string]bool) string {
+	if name == "" {
+		name = "Response"
+	}
+	out := name
+	for i := 2; used[strings.ToLower(out)]; i++ {
+		out = fmt.Sprintf("%s %d", name, i)
+	}
+	used[strings.ToLower(out)] = true
+	return out
 }

@@ -38,3 +38,20 @@ func TestValidateErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDuplicateResponseNamesGetNumbers(t *testing.T) {
+	p := &Profile{ID: "x", Port: 80, Endpoints: []Endpoint{{ID: "e", Method: "GET", Path: "s", Responses: []Response{
+		{ID: "a", Name: "Error"}, {ID: "b", Name: "Error"}, {ID: "c", Name: "error"}, {ID: "d", Name: ""},
+	}}}}
+	p.Normalize()
+	got := []string{}
+	for _, r := range p.Endpoints[0].Responses {
+		got = append(got, r.Name)
+	}
+	want := []string{"Error", "Error 2", "error 3", "Response"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("names %v, want %v", got, want)
+		}
+	}
+}
