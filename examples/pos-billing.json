@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "name": "POS Billing",
+  "ip": "auto",
+  "port": 8082,
+  "basePath": "/v1/billing/",
+  "endpoints": [
+    {
+      "id": "payment",
+      "method": "POST",
+      "path": "payment",
+      "activeResponse": "approved",
+      "responses": [
+        {
+          "id": "approved",
+          "name": "Approved",
+          "kind": "http",
+          "status": 200,
+          "delayMs": 1500,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\n  \"status\": \"APPROVED\",\n  \"txnId\": \"TXN-0001\"\n}"
+        },
+        {
+          "id": "declined",
+          "name": "Declined",
+          "kind": "http",
+          "status": 402,
+          "delayMs": 1500,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\n  \"status\": \"DECLINED\",\n  \"reason\": \"INSUFFICIENT_FUNDS\"\n}"
+        },
+        {
+          "id": "timeout",
+          "name": "Gateway timeout",
+          "kind": "socket_timeout",
+          "delayMs": 60000,
+          "body": ""
+        }
+      ]
+    },
+    {
+      "id": "refund",
+      "method": "POST",
+      "path": "refund/:txnId",
+      "activeResponse": "ok",
+      "responses": [
+        {
+          "id": "ok",
+          "name": "Refunded",
+          "kind": "http",
+          "status": 200,
+          "delayMs": 1000,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\n  \"status\": \"REFUNDED\"\n}"
+        }
+      ]
+    },
+    {
+      "id": "txn",
+      "method": "GET",
+      "path": "transactions/:txnId",
+      "activeResponse": "ok",
+      "responses": [
+        {
+          "id": "ok",
+          "name": "Found",
+          "kind": "http",
+          "status": 200,
+          "delayMs": 300,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\n  \"txnId\": \"TXN-0001\",\n  \"amount\": 499.0,\n  \"currency\": \"INR\"\n}"
+        }
+      ]
+    }
+  ],
+  "scenario": {
+    "mode": "off",
+    "delayMs": 0,
+    "status": 503,
+    "percent": 100,
+    "nextN": 0,
+    "endpoints": []
+  },
+  "commonDelay": {
+    "seconds": 0
+  }
+}
