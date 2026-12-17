@@ -115,3 +115,18 @@ table.t{width:100%;min-width:720px;border-collapse:separate;border-spacing:0;fon
 
 @media (max-width:720px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}.span3{grid-column:span 2}main{padding:12px}}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* saved responses list */
+.rlist{display:flex;flex-direction:column;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden}
+.rrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-top:1px solid #eef0f3;background:#fff}
+.rrow:first-child{border-top:0}
+.rrow.editing{background:#eff6ff;box-shadow:inset 3px 0 0 #2563eb}
+.rsend{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#4b5563;cursor:pointer;min-width:84px;min-height:36px}
+.rsend input{width:18px;height:18px;accent-color:#15803d;cursor:pointer}
+.rrow.sending .rsend{color:#15803d}
+.rmain{font:inherit;flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;cursor:pointer;padding:4px;color:#111827;min-height:40px;border-radius:6px}
+.rmain:hover{background:rgba(37,99,235,.06)}
+.rcode{font-weight:700;width:40px;flex:none}
+.rname{font-weight:600;overflow-wrap:anywhere}
+.tag{margin-left:auto;font-size:11px;font-weight:600;color:#1d4ed8;background:#dbeafe;border-radius:999px;padding:2px 8px;white-space:nowrap}
+@media (max-width:720px){.rrow{flex-wrap:wrap}.rmain{flex-basis:100%;order:-1}}

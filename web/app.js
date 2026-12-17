@@ -256,21 +256,65 @@ function deleteEndpoint() {
   S.eid = null; pickDefaults(); render(); scheduleSave();
 }
 
-function addResponse(copyFrom) {
+const J_HEAD = () => ({ 'Content-Type': 'application/json' });
+const RESP_TEMPLATES = [
+  ['ok', 'Success (200)', () => ({ name: 'Success', kind: 'http', status: 200, delayMs: 0, headers: J_HEAD(), body: '{\n  "status": "OK"\n}' })],
+  ['bad', 'Bad request (400)', () => ({ name: 'Bad request', kind: 'http', status: 400, delayMs: 0, headers: J_HEAD(), body: '{\n  "error": "BAD_REQUEST"\n}' })],
+  ['unauth', 'Unauthorized (401)', () => ({ name: 'Unauthorized', kind: 'http', status: 401, delayMs: 0, headers: J_HEAD(), body: '{\n  "error": "UNAUTHORIZED"\n}' })],
+  ['notfound', 'Not found (404)', () => ({ name: 'Not found', kind: 'http', status: 404, delayMs: 0, headers: J_HEAD(), body: '{\n  "error": "NOT_FOUND"\n}' })],
+  ['err', 'Server error (500)', () => ({ name: 'Server error', kind: 'http', status: 500, delayMs: 0, headers: J_HEAD(), body: '{\n  "error": "SERVER_ERROR"\n}' })],
+  ['down', 'Service unavailable (503)', () => ({ name: 'Service unavailable', kind: 'http', status: 503, delayMs: 0, headers: J_HEAD(), body: '{\n  "error": "SERVICE_UNAVAILABLE"\n}' })],
+  ['timeout', 'Socket timeout', () => ({ name: 'Socket timeout', kind: 'socket_timeout', status: 0, delayMs: 60000, headers: {}, body: '' })],
+  ['reset', 'Connection reset', () => ({ name: 'Connection reset', kind: 'reset', status: 0, delayMs: 0, headers: {}, body: '' })],
+  ['empty', 'Empty reply', () => ({ name: 'Empty reply', kind: 'empty', status: 0, delayMs: 0, headers: {}, body: '' })],
+  ['broken', 'Broken JSON', () => ({ name: 'Broken JSON', kind: 'broken', status: 0, delayMs: 0, headers: {}, body: '' })],
+];
+
+// uniqueName returns base, or "base 2", "base 3"... so no two responses share a name.
+function uniqueName(base, list, exceptId) {
+  base = (base || 'Response').trim() || 'Response';
+  const taken = new Set(list.filter(x => x.id !== exceptId).map(x => x.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  const stem = base.replace(/ \d+$/, '');
+  for (let i = 2; ; i++) { const n = stem + ' ' + i; if (!taken.has(n.toLowerCase())) return n; }
+}
+
+function addResponse(copyFrom, templateId) {
   const e = ep();
-  const r = copyFrom ? { ...JSON.parse(JSON.stringify(copyFrom)), id: rid(), name: copyFrom.name + ' copy' }
-    : { id: rid(), name: 'Error', kind: 'http', status: 500, delayMs: 0, headers: { 'Content-Type': 'application/json' }, body: '{\n  "error": "SERVER_ERROR"\n}' };
+  let r;
+  if (copyFrom) r = { ...JSON.parse(JSON.stringify(copyFrom)), id: rid(), name: uniqueName(copyFrom.name + ' copy', e.responses) };
+  else {
+    const t = RESP_TEMPLATES.find(x => x[0] === templateId) || RESP_TEMPLATES[0];
+    r = { id: rid(), ...t[2]() };
+    r.name = uniqueName(r.name, e.responses);
+  }
   e.responses.push(r); S.rid = r.id; render(); scheduleSave();
+  toast('Added "' + r.name + '". Click "Send" on it to make the app get it.');
   const n = document.getElementById('rlabel'); if (n) { n.focus(); n.select(); }
 }
 
-function deleteResponse() {
-  const e = ep(), r = resp();
+function setActive(id) {
+  const e = ep();
+  e.activeResponse = id; S.rid = id; render(); scheduleSave();
+  const r = e.responses.find(x => x.id === id);
+  if (r) toast('Now sending "' + r.name + '" for ' + e.method + ' ' + e.path);
+}
+
+function respSummary(x) {
+  const kind = KINDS.find(k => k[0] === x.kind);
+  const what = x.kind === 'http' ? 'HTTP ' + x.status : (kind ? kind[1] : x.kind);
+  const delay = x.delayMs > 0 ? (x.delayMs >= 1000 ? (x.delayMs / 1000) + ' s' : x.delayMs + ' ms') : 'no delay';
+  return what + ', ' + (x.kind === 'socket_timeout' ? 'hold ' : '') + delay;
+}
+
+function deleteResponse(id) {
+  const e = ep(), r = e.responses.find(x => x.id === id) || resp();
   if (e.responses.length <= 1) { toast('An endpoint needs at least one response', true); return; }
   if (!confirm(`Delete response "${r.name}"?`)) return;
   e.responses = e.responses.filter(x => x.id !== r.id);
   if (e.activeResponse === r.id) e.activeResponse = e.responses[0].id;
-  S.rid = e.activeResponse; render(); scheduleSave();
+  if (S.rid === r.id) S.rid = e.activeResponse;
+  render(); scheduleSave();
 }
 
 /* ---------- live (no-focus-loss) updates ---------- */
@@ -454,11 +498,25 @@ function renderEndpointEditor(v) {
   const methodSel = h('select', { id: 'emeth', class: 'in', onchange: ev => { e.method = ev.target.value; scheduleSave(); } }, METHODS.map(m => h('option', {}, m)));
   methodSel.value = e.method;
 
-  const respChips = h('div', { class: 'row', style: 'gap:8px' },
-    e.responses.map(x => h('button', { class: 'chip' + (x.id === r.id ? ' on' : ''), onclick: () => { S.rid = x.id; render(); }, title: x.id === e.activeResponse ? 'This response is being sent' : 'Click to edit' },
-      h('span', { style: 'color:#b45309', 'aria-label': x.id === e.activeResponse ? 'active' : null }, x.id === e.activeResponse ? '\u2605' : ''),
-      h('strong', { class: 'mono' }, x.kind === 'http' ? x.status : 'ERR'), ' ', x.name)),
-    h('button', { class: 'btn sm dashed', style: 'min-height:36px', onclick: () => addResponse() }, '+ Response'));
+  const respList = h('div', { class: 'rlist', role: 'list' },
+    e.responses.map(x => {
+      const sending = x.id === e.activeResponse, editing = x.id === r.id;
+      const nameEl = h('span', { class: 'rname' }, x.name || '(no name)');
+      const sumEl = h('span', { class: 'small muted' }, respSummary(x));
+      if (editing) live.push(() => { nameEl.textContent = x.name || '(no name)'; sumEl.textContent = respSummary(x); });
+      return h('div', { class: 'rrow' + (editing ? ' editing' : '') + (sending ? ' sending' : ''), role: 'listitem' },
+        h('label', { class: 'rsend', title: 'Send this response to the app' },
+          h('input', { type: 'radio', name: 'active-' + e.id, checked: sending, onchange: () => setActive(x.id), 'aria-label': 'Send ' + x.name }),
+          h('span', {}, sending ? 'Sending' : 'Send')),
+        h('button', { class: 'rmain', onclick: () => { S.rid = x.id; render(); }, 'aria-pressed': editing ? 'true' : 'false', title: 'Edit this response' },
+          h('span', { class: 'rcode mono ' + (x.kind === 'http' ? statusClass(x.status) : 'serr') }, x.kind === 'http' ? x.status : 'ERR'),
+          h('span', { style: 'display:flex;flex-direction:column;min-width:0' }, nameEl, sumEl),
+          editing ? h('span', { class: 'tag' }, 'Editing below') : null),
+        h('button', { class: 'btn sm', onclick: () => addResponse(x), title: 'Make a copy of this response' }, 'Duplicate'),
+        h('button', { class: 'btn sm danger', onclick: () => deleteResponse(x.id), disabled: e.responses.length <= 1, title: 'Delete this response' }, 'Delete'));
+    }));
+  const addSel = h('select', { class: 'in', style: 'width:auto;min-height:36px', 'aria-label': 'Add a response', onchange: ev => { const v = ev.target.value; ev.target.value = ''; if (v) addResponse(null, v); } },
+    h('option', { value: '' }, '+ Add response...'), RESP_TEMPLATES.map(([id, label]) => h('option', { value: id }, label)));
 
   const kindSel = h('select', { id: 'rkind', class: 'in', onchange: ev => { r.kind = ev.target.value; if (r.kind === 'http' && !r.status) r.status = 200; render(); scheduleSave(); } }, KINDS.map(([k, l]) => h('option', { value: k }, l)));
   kindSel.value = r.kind;
@@ -491,25 +549,36 @@ function renderEndpointEditor(v) {
   }
 
   const isActive = r.id === e.activeResponse;
+  const nameHint = h('div', { class: 'hint err-text' });
   return h('section', { class: 'card epeditor col' },
     h('div', { class: 'grid4' },
       h('div', {}, h('label', { class: 'lb', for: 'emeth' }, 'Method'), methodSel),
       h('div', { class: 'span3' }, h('label', { class: 'lb', for: 'ename' }, 'Endpoint (after the base path, :name for a path param)'),
         h('input', { id: 'ename', class: 'in mono', value: e.path, placeholder: 'activate', oninput: ev => { e.path = ev.target.value.replace(/^\/+/, ''); scheduleSave(); } }))),
     h('div', { class: 'small muted' }, 'Full URL: ', liveText(() => e.method + ' ' + baseUrl(v) + e.path, 'code', { class: 'mono', style: 'color:#111827;overflow-wrap:anywhere' })),
-    h('div', { class: 'col', style: 'gap:8px' }, h('span', { class: 'lb', style: 'margin:0' }, 'Saved responses (click one to edit; the starred one is sent)'), respChips),
+    h('div', { class: 'col', style: 'gap:8px' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'lb', style: 'margin:0' }, 'Saved responses: pick "Send" for the one the app gets, click a row to edit it'), addSel),
+      respList),
+    h('h3', { style: 'font-size:14px;border-top:1px solid #e5e7eb;padding-top:16px' }, liveText(() => 'Editing: ' + (r.name || '(no name)') + (r.id === e.activeResponse ? ' (being sent)' : ' (not being sent)'))),
     h('div', { class: 'grid4' },
       h('div', { class: 'span2' }, h('label', { class: 'lb', for: 'rlabel' }, 'Response name'),
-        h('input', { id: 'rlabel', class: 'in', value: r.name, oninput: ev => { r.name = ev.target.value; scheduleSave(); } })),
+        h('input', { id: 'rlabel', class: 'in', value: r.name, oninput: ev => {
+          r.name = ev.target.value;
+          const dup = e.responses.some(x => x.id !== r.id && x.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+          ev.target.classList.toggle('bad', dup);
+          nameHint.textContent = dup ? 'Another response already has this name. It will get a number when you leave this field.' : '';
+          scheduleSave();
+        }, onchange: ev => {
+          const u = uniqueName(ev.target.value, e.responses, r.id);
+          if (u !== r.name) { r.name = u; ev.target.value = u; ev.target.classList.remove('bad'); nameHint.textContent = ''; scheduleSave(); }
+        } }), nameHint),
       h('div', { class: 'span2' }, h('label', { class: 'lb', for: 'rkind' }, 'Response type'), kindSel)),
     h('div', { class: 'row', style: 'align-items:flex-end' },
       h('div', { style: 'width:170px' }, h('label', { class: 'lb', for: 'rdelay' }, r.kind === 'socket_timeout' ? 'Hold open for (ms)' : 'Delay before reply (ms)'), delayIn),
       h('div', { class: 'row', style: 'gap:6px;padding-bottom:2px' }, presets)),
     body,
     h('div', { class: 'row', style: 'gap:10px' },
-      h('button', { class: 'btn pri', disabled: isActive, onclick: () => { e.activeResponse = r.id; render(); scheduleSave(); } }, isActive ? '\u2605 This response is being sent' : 'Send this response'),
-      h('button', { class: 'btn', onclick: () => addResponse(r) }, 'Duplicate response'),
-      h('button', { class: 'btn danger', onclick: deleteResponse }, 'Delete response'),
+      h('button', { class: 'btn pri', disabled: isActive, onclick: () => setActive(r.id) }, isActive ? 'This response is being sent' : 'Send this response'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn danger', onclick: deleteEndpoint }, 'Delete endpoint')));
 }
