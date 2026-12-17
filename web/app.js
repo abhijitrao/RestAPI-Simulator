@@ -60,6 +60,9 @@ const svg = (d, size = 16, stroke = 'currentColor') => {
 };
 const ICON_REFRESH = '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>';
 const ICON_WIFI = '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>';
+const ICON_ETH = '<rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 15v3h10v-3"/><path d="M7 7v3M10 7v3M14 7v3M17 7v3"/><path d="M12 18v3"/>';
+const ICON_NONET = '<path d="M2 2l20 20"/><path d="M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>';
+const KIND_LABEL = { wifi: 'Wi-Fi', ethernet: 'Ethernet' };
 const ICON_WARN = '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>';
 const ICON_COPY = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
 
@@ -105,7 +108,8 @@ const view = () => S.views.find(v => v.profile.id === S.pid);
 const prof = () => (view() || {}).profile;
 const ep = () => { const p = prof(); return p && (p.endpoints.find(e => e.id === S.eid) || p.endpoints[0]); };
 const resp = () => { const e = ep(); return e && (e.responses.find(r => r.id === S.rid) || e.responses.find(r => r.id === e.activeResponse) || e.responses[0]); };
-const baseUrl = v => `http://${v.ip}:${v.profile.port}${v.profile.basePath}`;
+const scheme = p => (p.scheme === 'https' ? 'https' : 'http');
+const baseUrl = v => `${scheme(v.profile)}://${v.ip}:${v.profile.port}${v.profile.basePath}`;
 const running = v => v && v.status && v.status.running;
 
 function scheduleSave() {
@@ -184,7 +188,7 @@ async function refreshNet() {
     S.info = await api('POST', '/api/refresh');
     await loadProfiles();
     render();
-    toast('Wi-Fi IP: ' + S.info.ip + ' (ports checked)');
+    toast((KIND_LABEL[S.info.kind] || 'No network') + ' IP: ' + S.info.ip + ' (ports checked)');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -343,10 +347,20 @@ function renderTop() {
   return h('header', { class: 'top' },
     h('div', { class: 'brand' }, svg('<path d="M4 7h16M4 12h10M4 17h6"/><circle cx="18" cy="16" r="3"/>', 26, '#93c5fd'), h('b', {}, 'RestSim'), h('span', {}, 'Offline REST API simulator')),
     h('div', { class: 'grow' }),
-    h('div', { class: 'ippill' }, svg(ICON_WIFI, 16, '#86efac'), h('span', {}, 'Wi-Fi IP'), h('strong', { class: 'mono' }, ip), h('span', { style: 'color:#9ca3af' }, 'auto'),
-      h('button', { onclick: refreshNet, 'aria-label': 'Refresh IP and ports', title: 'Detect the Wi-Fi IP again and check ports' }, svg(ICON_REFRESH), 'Refresh')),
+    renderNetPill(ip),
     h('button', { class: 'btn ghost', onclick: () => document.getElementById('importFile').click() }, 'Import'),
     h('button', { class: 'btn ghost', onclick: exportProfile, disabled: !S.pid }, 'Export'));
+}
+
+function renderNetPill(ip) {
+  const kind = S.info && S.info.kind;
+  const icon = kind === 'wifi' ? svg(ICON_WIFI, 16, '#86efac') : kind === 'ethernet' ? svg(ICON_ETH, 16, '#86efac') : svg(ICON_NONET, 16, '#fca5a5');
+  const label = kind ? KIND_LABEL[kind] + ' IP' : 'No network found';
+  const title = kind ? `Connected by ${KIND_LABEL[kind]} (${S.info.interface})` : 'No Wi-Fi or Ethernet connection found. Only this laptop can reach the mock APIs.';
+  return h('div', { class: 'ippill', title },
+    icon, h('span', {}, label), h('strong', { class: 'mono' }, ip),
+    kind ? h('span', { style: 'color:#9ca3af' }, S.info.interface) : null,
+    h('button', { onclick: refreshNet, 'aria-label': 'Refresh IP and ports', title: 'Detect the network and IP again and check ports' }, svg(ICON_REFRESH), 'Refresh'));
 }
 
 function renderSidebar() {
@@ -376,7 +390,7 @@ function renderMain() {
 function renderProfileCard(v) {
   const p = v.profile;
   const ipOptions = [h('option', { value: 'auto' }, 'Auto: ' + (S.info ? S.info.ip : v.ip))]
-    .concat((S.info ? S.info.ips : []).map(a => h('option', { value: a.ip }, `${a.ip} (${a.interface})`)));
+    .concat((S.info ? S.info.ips : []).map(a => h('option', { value: a.ip }, `${a.ip} (${KIND_LABEL[a.kind] || ''}: ${a.interface})`)));
   if (p.ip !== 'auto' && !(S.info && S.info.ips.some(a => a.ip === p.ip))) ipOptions.push(h('option', { value: p.ip }, p.ip + ' (not found now)'));
   const ipSel = h('select', { id: 'pip', class: 'in mono', onchange: ev => { p.ip = ev.target.value; scheduleSave(); } }, ipOptions);
   ipSel.value = p.ip;
@@ -407,15 +421,23 @@ function renderProfileCard(v) {
       h('button', { class: 'btn sm', onclick: cloneProfile, title: 'Copy this profile to a new port' }, 'Clone'),
       h('button', { class: 'btn sm danger', onclick: deleteProfile }, 'Delete'),
       runBtn),
-    h('div', { class: 'grid4' },
+    h('div', { class: 'pgrid' },
+      h('div', {}, h('span', { class: 'lb', id: 'proto-lb' }, 'Protocol'),
+        h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'proto-lb' }, ['http', 'https'].map(x =>
+          h('button', { class: scheme(p) === x ? 'on' : '', role: 'radio', 'aria-checked': scheme(p) === x ? 'true' : 'false', disabled: x === 'https' && S.info && !S.info.https,
+            onclick: () => { if (scheme(p) === x) return; p.scheme = x; render(); scheduleSave(); } }, x.toUpperCase())))),
       h('div', {}, h('label', { class: 'lb', for: 'pip' }, 'IP address'),
         h('div', { style: 'display:flex;gap:6px' }, ipSel, h('button', { class: 'btn', onclick: refreshNet, 'aria-label': 'Refresh IP and port', title: 'Refresh IP and port', style: 'padding:0 10px' }, svg(ICON_REFRESH)))),
       h('div', {}, h('label', { class: 'lb', for: 'pport' }, 'Port'),
         h('input', { id: 'pport', class: 'in mono', value: p.port, inputmode: 'numeric', oninput: ev => { const n = parseInt(ev.target.value, 10); ev.target.classList.toggle('bad', !(n >= 1 && n <= 65535)); if (n >= 1 && n <= 65535) { p.port = n; scheduleSave(); } } })),
-      h('div', { class: 'span2' }, h('label', { class: 'lb', for: 'pbase' }, 'Base path'),
+      h('div', {}, h('label', { class: 'lb', for: 'pbase' }, 'Base path'),
         h('input', { id: 'pbase', class: 'in mono', value: p.basePath, placeholder: '/v1/devices/', oninput: ev => { p.basePath = ev.target.value; scheduleSave(); } }))),
     h('div', { class: 'urlbox' }, h('span', {}, 'Base URL for the Android app'), liveText(() => baseUrl(v), 'code', { class: 'mono' }),
       h('button', { class: 'btn sm', onclick: () => copy(baseUrl(v)), 'aria-label': 'Copy base URL' }, svg(ICON_COPY, 14), 'Copy')),
+    scheme(p) === 'https' ? h('div', { class: 'note' }, h('strong', {}, 'HTTPS: '),
+      'no cleartext setting is needed, but the app must trust the RestSim certificate once. ',
+      h('a', { href: '/api/ca.crt', download: 'restsim-ca.crt' }, 'Download certificate'), ' and see the ',
+      h('a', { href: '#', onclick: ev => { ev.preventDefault(); S.tab = 'connect'; render(); } }, 'Connect device'), ' tab for the steps.') : null,
     net, banner);
   return card;
 }
@@ -684,9 +706,12 @@ function renderConnect(v) {
   const p = v.profile, url = baseUrl(v);
   const first = p.endpoints.find(e => e.method === 'GET');
   return h('section', { class: 'card col', style: 'gap:18px;max-width:900px' },
-    h('h2', { style: 'font-size:15px' }, 'Connect an Android device over Wi-Fi'),
+    h('h2', { style: 'font-size:15px' }, 'Connect an Android device over the network'),
     h('ol', { class: 'steps' },
-      h('li', {}, 'Connect the laptop and the Android device to the same Wi-Fi network. The laptop\'s IP is ', h('strong', { class: 'mono' }, v.ip), '. If it changed, click Refresh at the top.'),
+      h('li', {}, S.info && S.info.kind === 'ethernet'
+        ? 'The laptop is on Ethernet. Connect the Android device to the Wi-Fi of the same router, so both are on one network. '
+        : 'Connect the laptop and the Android device to the same Wi-Fi network. ',
+        'The laptop\'s IP is ', h('strong', { class: 'mono' }, v.ip), '. If it changed, click Refresh at the top.'),
       h('li', {}, 'Click ', h('strong', {}, 'Start server'), ' on this profile. Allow port ', h('span', { class: 'mono' }, p.port), ' in the firewall once:',
         h('div', { class: 'small', style: 'margin-top:8px' }, 'Windows (run as Administrator):'),
         h('pre', { class: 'codeblock mono' }, `netsh advfirewall firewall add rule name="RestSim ${p.port}" dir=in action=allow protocol=TCP localport=${p.port}`),
@@ -695,7 +720,7 @@ function renderConnect(v) {
         h('div', { class: 'hint' }, 'Windows also asks "Allow access?" the first time restsim.exe opens a port. Tick Private networks and click Allow.')),
       h('li', {}, 'Set the base URL in the Android app:', h('div', { class: 'plain mono' }, url),
         h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: () => copy(url) }, svg(ICON_COPY, 14), 'Copy')),
-      h('li', {}, 'Allow plain HTTP in the debug build only, in ', h('span', { class: 'mono' }, 'src/debug/res/xml/network_security_config.xml'), ':',
+      scheme(p) === 'https' ? httpsSteps(v) : h('li', {}, 'Allow plain HTTP in the debug build only, in ', h('span', { class: 'mono' }, 'src/debug/res/xml/network_security_config.xml'), ':',
         h('pre', { class: 'codeblock mono' }, `<network-security-config>
   <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="false">${v.ip}</domain>
@@ -703,12 +728,36 @@ function renderConnect(v) {
     <domain includeSubdomains="false">localhost</domain>
   </domain-config>
 </network-security-config>`),
-        h('div', { class: 'hint' }, 'Point to it from the debug AndroidManifest.xml: android:networkSecurityConfig="@xml/network_security_config". Release builds keep HTTP blocked.')),
+        h('div', { class: 'hint' }, 'Point to it from the debug AndroidManifest.xml: android:networkSecurityConfig="@xml/network_security_config". Release builds keep HTTP blocked. Or switch this profile to HTTPS to skip this step.')),
       h('li', {}, 'Test it: open ', h('span', { class: 'mono', style: 'overflow-wrap:anywhere' }, url + (first ? first.path : '')), ' in the device\'s browser', first ? '' : ' (add a GET endpoint first)', '. You should see the configured response, and the call appears in Request log.')),
     h('div', { class: 'note' }, h('strong', {}, 'Other ways to connect: '),
-      'Android Studio emulator: ', h('span', { class: 'mono' }, `http://10.0.2.2:${p.port}${p.basePath}`), '. ',
-      'Genymotion: ', h('span', { class: 'mono' }, `http://10.0.3.2:${p.port}${p.basePath}`), '. ',
-      'USB cable with no Wi-Fi: run ', h('span', { class: 'mono' }, `adb reverse tcp:${p.port} tcp:${p.port}`), ' and use ', h('span', { class: 'mono' }, `http://localhost:${p.port}${p.basePath}`), '.'));
+      'Android Studio emulator: ', h('span', { class: 'mono' }, `${scheme(p)}://10.0.2.2:${p.port}${p.basePath}`), '. ',
+      'Genymotion: ', h('span', { class: 'mono' }, `${scheme(p)}://10.0.3.2:${p.port}${p.basePath}`), '. ',
+      'USB cable with no Wi-Fi: run ', h('span', { class: 'mono' }, `adb reverse tcp:${p.port} tcp:${p.port}`), ' and use ', h('span', { class: 'mono' }, `${scheme(p)}://localhost:${p.port}${p.basePath}`), '.',
+      scheme(p) === 'https' ? ' The HTTPS certificate covers all of these addresses.' : ''));
+}
+
+function httpsSteps(v) {
+  const p = v.profile;
+  const devUrl = `${scheme(p)}://${v.ip}:${p.port}${S.info.caPath}`;
+  return h('li', {}, 'Make the debug app trust the RestSim certificate. You don\'t need cleartextTrafficPermitted. Pick one option:',
+    h('div', { class: 'small', style: 'margin-top:10px' }, h('strong', {}, 'Option A (recommended, works on POS terminals too): '), 'ship the certificate inside the debug build.'),
+    h('ol', { style: 'margin:6px 0 0;padding-left:20px', type: 'a' },
+      h('li', {}, h('a', { href: '/api/ca.crt', download: 'restsim-ca.crt' }, 'Download restsim-ca.crt'), ' and save it as ', h('span', { class: 'mono' }, 'src/debug/res/raw/restsim_ca.crt')),
+      h('li', {}, 'Add ', h('span', { class: 'mono' }, 'src/debug/res/xml/network_security_config.xml'), ':',
+        h('pre', { class: 'codeblock mono' }, `<network-security-config>
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="@raw/restsim_ca"/>
+      <certificates src="system"/>
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>`)),
+      h('li', {}, 'Point to it from the debug AndroidManifest.xml: ', h('span', { class: 'mono' }, 'android:networkSecurityConfig="@xml/network_security_config"'), '. Release builds are not affected.')),
+    h('div', { class: 'small', style: 'margin-top:10px' }, h('strong', {}, 'Option B: '), 'install the certificate on the device. Open ', h('span', { class: 'mono', style: 'overflow-wrap:anywhere' }, devUrl),
+      ' in the device browser (accept the warning once), then go to Settings > Security > Encryption & credentials > Install a certificate > CA certificate. The app still needs ',
+      h('span', { class: 'mono' }, '<certificates src="user"/>'), ' in its debug-overrides, because Android 7+ apps ignore user certificates by default.'),
+    h('div', { class: 'hint' }, 'The certificate stays the same across restarts and IP changes, so you do this once per laptop. Fingerprint (SHA-256): ', h('span', { class: 'mono', style: 'overflow-wrap:anywhere' }, S.info.caFingerprint)));
 }
 
 /* ---------- start ---------- */

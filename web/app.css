@@ -130,3 +130,12 @@ table.t{width:100%;min-width:720px;border-collapse:separate;border-spacing:0;fon
 .rname{font-weight:600;overflow-wrap:anywhere}
 .tag{margin-left:auto;font-size:11px;font-weight:600;color:#1d4ed8;background:#dbeafe;border-radius:999px;padding:2px 8px;white-space:nowrap}
 @media (max-width:720px){.rrow{flex-wrap:wrap}.rmain{flex-basis:100%;order:-1}}
+
+/* profile settings row + protocol switch */
+.pgrid{display:grid;grid-template-columns:150px minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1.6fr);gap:12px}
+.seg{display:flex;border:1px solid #c9ced6;border-radius:8px;overflow:hidden;min-height:40px}
+.seg button{flex:1;font:inherit;font-size:13px;font-weight:700;border:0;background:#fff;color:#374151;cursor:pointer}
+.seg button+button{border-left:1px solid #c9ced6}
+.seg button.on{background:#1d4ed8;color:#fff}
+.seg button:disabled{opacity:.4;cursor:default}
+@media (max-width:720px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
