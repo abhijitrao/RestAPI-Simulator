@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"crypto/tls"
 	"sync"
 
 	"github.com/abhijitrao/restapi-simulator/internal/model"
@@ -14,6 +15,9 @@ type Manager struct {
 	OnScenarioDone func(id string)
 	// OnLog, if set, gets every finished request (used by headless mode).
 	OnLog func(profile string, e LogEntry)
+	// TLS and CA are used by HTTPS profiles; nil means HTTPS is not available.
+	TLS func() *tls.Config
+	CA  func() []byte
 }
 
 // NewManager makes an empty manager.
@@ -29,6 +33,7 @@ func (m *Manager) Ensure(p *model.Profile) (*Server, error) {
 				m.OnScenarioDone(id)
 			}
 		})
+		s.tlsConfig, s.caPEM = m.TLS, m.CA
 		if m.OnLog != nil {
 			name := p.Name
 			s.Log.OnDone = func(e LogEntry) { m.OnLog(name, e) }

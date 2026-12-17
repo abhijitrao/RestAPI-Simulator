@@ -11,12 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/abhijitrao/restapi-simulator/internal/api"
+	"github.com/abhijitrao/restapi-simulator/internal/certs"
 	"github.com/abhijitrao/restapi-simulator/internal/netinfo"
 	"github.com/abhijitrao/restapi-simulator/internal/sim"
 	"github.com/abhijitrao/restapi-simulator/internal/store"
@@ -55,7 +57,13 @@ func runUI(args []string) int {
 		return 1
 	}
 	sims := sim.NewManager()
+	certDir := filepath.Join(st.Dir(), "certs") // custom --data: keep everything in that folder
+	if *dataDir == store.DefaultDir() {
+		certDir = filepath.Join(filepath.Dir(st.Dir()), "certs") // next to profiles/
+	}
+	cm := setupCerts(certDir, sims)
 	a := api.New(st, sims, version)
+	a.Certs = cm
 
 	ln, err := net.Listen("tcp", *uiAddr)
 	if err != nil {
@@ -106,6 +114,7 @@ func serve(args []string) int {
 		return 2
 	}
 	sims := sim.NewManager()
+	setupCerts(filepath.Join(filepath.Dir(store.DefaultDir()), "certs"), sims)
 	if !*quiet {
 		sims.OnLog = func(name string, e sim.LogEntry) {
 			status := "ERR"
@@ -147,6 +156,24 @@ func serve(args []string) int {
 	waitForSignal()
 	sims.StopAll()
 	return 0
+}
+
+// setupCerts loads or creates the local CA used by HTTPS profiles.
+func setupCerts(dir string, sims *sim.Manager) *certs.Manager {
+	cm, err := certs.New(dir, func() []string {
+		var ips []string
+		for _, a := range netinfo.Detect() {
+			ips = append(ips, a.IP)
+		}
+		return ips
+	})
+	if err != nil {
+		log.Printf("HTTPS is not available: %v", err)
+		return nil
+	}
+	sims.TLS = cm.TLSConfig
+	sims.CA = cm.CAPEM
+	return cm
 }
 
 func uiURL(addr string) string {

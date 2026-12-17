@@ -47,7 +47,8 @@ type Profile struct {
 	SchemaVersion int         `json:"schemaVersion"`
 	ID            string      `json:"id"`
 	Name          string      `json:"name"`
-	IP            string      `json:"ip"` // "auto" or a fixed IP shown in URLs; the server always listens on all addresses
+	IP            string      `json:"ip"`     // "auto" or a fixed IP shown in URLs; the server always listens on all addresses
+	Scheme        string      `json:"scheme"` // "http" or "https"
 	Port          int         `json:"port"`
 	BasePath      string      `json:"basePath"`
 	AutoStart     bool        `json:"autoStart"` // start this profile when the app starts (remembers the last running state)
@@ -127,6 +128,10 @@ func (p *Profile) Normalize() {
 	if strings.TrimSpace(p.IP) == "" {
 		p.IP = "auto"
 	}
+	p.Scheme = strings.ToLower(strings.TrimSpace(p.Scheme))
+	if p.Scheme == "" {
+		p.Scheme = "http"
+	}
 	p.BasePath = NormalizeBasePath(p.BasePath)
 	if p.Endpoints == nil {
 		p.Endpoints = []Endpoint{}
@@ -190,6 +195,9 @@ func (p *Profile) Validate() error {
 	}
 	if p.Port < 1 || p.Port > 65535 {
 		return fmt.Errorf("port %d is not valid (1-65535)", p.Port)
+	}
+	if p.Scheme != "http" && p.Scheme != "https" {
+		return fmt.Errorf("protocol %q is not supported (use http or https)", p.Scheme)
 	}
 	seen := map[string]bool{}
 	for _, e := range p.Endpoints {

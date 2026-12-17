@@ -27,7 +27,14 @@ Allow the profile's port once:
 - Windows (Administrator prompt): `netsh advfirewall firewall add rule name="RestSim 8081" dir=in action=allow protocol=TCP localport=8081`. Windows may also ask "Allow access?" the first time. Tick **Private networks**.
 - Linux with ufw: `sudo ufw allow 8081/tcp`
 
-### Android debug builds
+### HTTP or HTTPS
+
+Each profile has a **Protocol** switch: HTTP or HTTPS.
+
+- **HTTPS** needs no `cleartextTrafficPermitted`. RestSim makes its own certificate authority (CA) once, kept in the data folder next to `profiles/`. It signs a server certificate that covers every laptop IP, `localhost`, `10.0.2.2` and `10.0.3.2`. When the IP changes, a new server certificate is made automatically, signed by the same CA, so the device only has to trust the CA once.
+- The debug app must trust the CA. The easy way, which also works on POS terminals, is to download `restsim-ca.crt` (link in the UI, or `/.restsim/ca.crt` on any running profile). Save it as `src/debug/res/raw/restsim_ca.crt` and add it to `<debug-overrides><trust-anchors>` in `network_security_config.xml`. The **Connect device** tab shows the exact XML. Release builds are not affected.
+
+### Android debug builds with HTTP
 
 Android 9 and later blocks plain HTTP. In the **debug** source set only, add `res/xml/network_security_config.xml` that allows cleartext for the laptop IP, `10.0.2.2` and `localhost`, and point to it with `android:networkSecurityConfig` in the debug manifest. Release builds keep HTTP blocked.
 
@@ -70,6 +77,7 @@ Connection timeout and Server offline act on the whole connection, so they ignor
   "schemaVersion": 1,
   "name": "POS Devices",
   "ip": "auto",
+  "scheme": "http",
   "port": 8081,
   "basePath": "/v1/devices/",
   "endpoints": [
@@ -110,7 +118,8 @@ To publish a GitHub release, create a release with a new tag like `v0.1.0` (Rele
 main.go               command line and UI server
 internal/model        profile JSON types and validation
 internal/store        one JSON file per profile
-internal/netinfo      Wi-Fi IP detection and port checks
+internal/netinfo      IP and Wi-Fi/Ethernet detection, port checks
+internal/certs        local CA and HTTPS server certificates
 internal/sim          mock servers, failure types, test scenarios, request log
 internal/api          JSON API for the UI (localhost only)
 web/                  browser UI
@@ -118,4 +127,4 @@ web/                  browser UI
 
 ## Planned for later (v2)
 
-Match rules (pick a response by request data), response templates such as `{{params.id}}`, OpenAPI and Postman import, HTTPS with a self-signed certificate, installers (MSI, .deb, AppImage), and a QR code for the base URL.
+Match rules (pick a response by request data), response templates such as `{{params.id}}`, OpenAPI and Postman import, installers (MSI, .deb, AppImage), and a QR code for the base URL.

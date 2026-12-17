@@ -3,10 +3,12 @@ package sim
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand"
 	"net"
 	"net/http"
@@ -18,6 +20,9 @@ import (
 
 	"github.com/abhijitrao/restapi-simulator/internal/model"
 )
+
+// CAPath is where every mock server offers the RestSim CA certificate, so a device can download it.
+const CAPath = "/.restsim/ca.crt"
 
 const maxBodyLog = 64 * 1024
 const maxBodyRead = 4 * 1024 * 1024
@@ -46,6 +51,10 @@ type Server struct {
 
 	rngMu sync.Mutex
 	rng   *rand.Rand
+
+	// tlsConfig returns the HTTPS config; caPEM returns the CA certificate for /.restsim/ca.crt.
+	tlsConfig func() *tls.Config
+	caPEM     func() []byte
 
 	// onScenarioDone is called (in a new goroutine) when a "next N" scenario has used up its requests.
 	onScenarioDone func(id string)
@@ -112,11 +121,22 @@ func (s *Server) listenLocked() error {
 		s.lastErr = friendlyListenErr(p.Port, err)
 		return errors.New(s.lastErr)
 	}
+	var inner net.Listener = &scenarioListener{Listener: ln, s: s}
+	if p.Scheme == "https" {
+		if s.tlsConfig == nil {
+			_ = ln.Close()
+			s.lastErr = "HTTPS is not available (no certificate)"
+			return errors.New(s.lastErr)
+		}
+		inner = tls.NewListener(inner, s.tlsConfig())
+	}
 	s.lastErr = ""
 	s.ln = ln
-	srv := &http.Server{Handler: s, ReadHeaderTimeout: 30 * time.Second}
+	srv := &http.Server{Handler: s, ReadHeaderTimeout: 30 * time.Second,
+		ErrorLog:     log.New(io.Discard, "", 0), // TLS handshake errors from devices that don't trust the CA yet
+		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	s.srv = srv
-	go func() { _ = srv.Serve(&scenarioListener{Listener: ln, s: s}) }()
+	go func() { _ = srv.Serve(inner) }()
 	return nil
 }
 
@@ -155,7 +175,7 @@ func (s *Server) Update(p *model.Profile) error {
 		return nil
 	}
 	wantOpen := p.Scenario.Mode != model.ScOffline
-	portChanged := old.Port != p.Port
+	portChanged := old.Port != p.Port || old.Scheme != p.Scheme
 	if s.ln != nil && (!wantOpen || portChanged) {
 		s.closeListenerLocked()
 	}
@@ -231,6 +251,12 @@ func (s *Server) take(p *model.Profile, ep *model.Endpoint) bool {
 
 // ServeHTTP handles one request from the device.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == CAPath && s.caPEM != nil {
+		w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+		w.Header().Set("Content-Disposition", `attachment; filename="restsim-ca.crt"`)
+		_, _ = w.Write(s.caPEM())
+		return
+	}
 	start := time.Now()
 	p := s.Profile()
 	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBodyRead))
@@ -363,10 +389,14 @@ func (s *Server) failure(w http.ResponseWriter, kind string, sc model.Scenario, 
 	case model.KindReset:
 		res.outcome = "connection reset"
 		if c := hijack(w); c != nil {
-			if tc, ok := c.(*net.TCPConn); ok {
+			raw := c
+			if tc, ok := c.(*tls.Conn); ok {
+				raw = tc.NetConn()
+			}
+			if tc, ok := raw.(*net.TCPConn); ok {
 				_ = tc.SetLinger(0) // close with RST
 			}
-			_ = c.Close()
+			_ = raw.Close()
 		}
 	case model.KindEmpty:
 		res.outcome = "connection closed, empty reply"

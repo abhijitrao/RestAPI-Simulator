@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/abhijitrao/restapi-simulator/internal/certs"
 	"github.com/abhijitrao/restapi-simulator/internal/model"
 	"github.com/abhijitrao/restapi-simulator/internal/netinfo"
 	"github.com/abhijitrao/restapi-simulator/internal/sim"
@@ -26,6 +27,7 @@ type API struct {
 	Store   *store.Store
 	Sims    *sim.Manager
 	Version string
+	Certs   *certs.Manager // nil if HTTPS is not available
 
 	mu    sync.Mutex
 	addrs []netinfo.Address
@@ -63,6 +65,7 @@ func (a *API) Handler(ui fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/info", a.info)
 	mux.HandleFunc("POST /api/refresh", a.refresh)
+	mux.HandleFunc("GET /api/ca.crt", a.caCert)
 	mux.HandleFunc("GET /api/profiles", a.list)
 	mux.HandleFunc("POST /api/profiles", a.create)
 	mux.HandleFunc("POST /api/import", a.importProfile)
@@ -109,6 +112,9 @@ type infoResp struct {
 	Kind    string            `json:"kind"`      // "wifi", "ethernet" or "" (none found)
 	Iface   string            `json:"interface"` // network adapter name
 	IPs     []netinfo.Address `json:"ips"`
+	HTTPS   bool              `json:"https"`         // HTTPS profiles can run
+	CAFP    string            `json:"caFingerprint"` // SHA-256 of the RestSim CA
+	CAPath  string            `json:"caPath"`        // path on every mock server to download the CA
 }
 
 func (a *API) infoNow() infoResp {
@@ -122,6 +128,9 @@ func (a *API) infoNow() infoResp {
 	if len(addrs) > 0 {
 		r.Kind, r.Iface = addrs[0].Kind, addrs[0].Interface
 	}
+	if a.Certs != nil {
+		r.HTTPS, r.CAFP, r.CAPath = true, a.Certs.CAFingerprint(), sim.CAPath
+	}
 	return r
 }
 
@@ -133,7 +142,21 @@ func (a *API) refresh(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.addrs = addrs
 	a.mu.Unlock()
+	if a.Certs != nil {
+		_ = a.Certs.Refresh() // new server certificate for the current IPs
+	}
 	writeJSON(w, http.StatusOK, a.infoNow())
+}
+
+// caCert downloads the RestSim CA certificate, to install on the Android device.
+func (a *API) caCert(w http.ResponseWriter, r *http.Request) {
+	if a.Certs == nil {
+		writeErr(w, store.ErrNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+	w.Header().Set("Content-Disposition", `attachment; filename="restsim-ca.crt"`)
+	_, _ = w.Write(a.Certs.CAPEM())
 }
 
 type profileView struct {
