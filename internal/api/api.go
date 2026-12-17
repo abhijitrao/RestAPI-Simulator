@@ -106,6 +106,8 @@ type infoResp struct {
 	Version string            `json:"version"`
 	DataDir string            `json:"dataDir"`
 	IP      string            `json:"ip"`
+	Kind    string            `json:"kind"`      // "wifi", "ethernet" or "" (none found)
+	Iface   string            `json:"interface"` // network adapter name
 	IPs     []netinfo.Address `json:"ips"`
 }
 
@@ -116,7 +118,11 @@ func (a *API) infoNow() infoResp {
 	if addrs == nil {
 		addrs = []netinfo.Address{}
 	}
-	return infoResp{Version: a.Version, DataDir: a.Store.Dir(), IP: netinfo.Primary(a.addrs), IPs: addrs}
+	r := infoResp{Version: a.Version, DataDir: a.Store.Dir(), IP: netinfo.Primary(a.addrs), IPs: addrs}
+	if len(addrs) > 0 {
+		r.Kind, r.Iface = addrs[0].Kind, addrs[0].Interface
+	}
+	return r
 }
 
 func (a *API) info(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, a.infoNow()) }

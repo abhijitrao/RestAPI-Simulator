@@ -13,10 +13,20 @@ type Address struct {
 	IP        string `json:"ip"`
 	Interface string `json:"interface"`
 	Wireless  bool   `json:"wireless"`
+	Kind      string `json:"kind"` // "wifi" or "ethernet"
 }
 
 var virtualHints = []string{"docker", "veth", "br-", "virbr", "vbox", "virtualbox", "vmnet", "vmware", "vethernet", "hyper-v", "wsl", "tailscale", "zerotier", "utun", "tun", "tap", "npcap", "loopback"}
-var wirelessHints = []string{"wi-fi", "wifi", "wlan", "wlp", "wireless", "wl", "airport"}
+var wirelessHints = []string{"wi-fi", "wifi", "wlan", "wireless", "airport", "802.11"}
+
+// nameLooksWireless guesses from the interface name when the OS can't tell.
+func nameLooksWireless(name string) bool {
+	n := strings.ToLower(name)
+	if strings.HasPrefix(n, "wl") { // Linux wlan0, wlp2s0
+		return true
+	}
+	return hasAny(n, wirelessHints)
+}
 
 // Detect lists the usable IPv4 addresses, best first (Wi-Fi, then other LAN).
 func Detect() []Address {
@@ -24,6 +34,7 @@ func Detect() []Address {
 	if err != nil {
 		return nil
 	}
+	prepareKinds()
 	var out []Address
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
@@ -46,7 +57,12 @@ func Detect() []Address {
 			if ip4 == nil || ip4.IsLinkLocalUnicast() || ip4.IsLoopback() {
 				continue
 			}
-			out = append(out, Address{IP: ip4.String(), Interface: ifc.Name, Wireless: hasPrefixAny(name, wirelessHints)})
+			w := isWireless(ifc)
+			kind := "ethernet"
+			if w {
+				kind = "wifi"
+			}
+			out = append(out, Address{IP: ip4.String(), Interface: ifc.Name, Wireless: w, Kind: kind})
 		}
 	}
 	route := routeIP()
@@ -56,7 +72,7 @@ func Detect() []Address {
 	return out
 }
 
-// Primary returns the best guess for the Wi-Fi IP, or 127.0.0.1 if nothing is found.
+// Primary returns the best guess for the LAN IP (Wi-Fi first), or 127.0.0.1 if nothing is found.
 func Primary(list []Address) string {
 	if len(list) == 0 {
 		return "127.0.0.1"
@@ -95,15 +111,6 @@ func routeIP() string {
 func hasAny(s string, hints []string) bool {
 	for _, h := range hints {
 		if strings.Contains(s, h) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasPrefixAny(s string, hints []string) bool {
-	for _, h := range hints {
-		if strings.HasPrefix(s, h) || strings.Contains(s, h+" ") || (len(h) > 3 && strings.Contains(s, h)) {
 			return true
 		}
 	}

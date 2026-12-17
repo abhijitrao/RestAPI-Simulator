@@ -3,7 +3,7 @@
 RestSim serves fake REST API responses to Android (POS) apps from your laptop. No internet is needed. It is one small program for Windows and Linux, with its UI in your browser.
 
 - **App profiles.** Each app gets its own profile with its own port and base path, for example `POS Devices` on `:8081/v1/devices/` and `POS Billing` on `:8082/v1/billing/`. All profiles can run at the same time.
-- **Auto Wi-Fi IP.** The laptop's Wi-Fi IP is detected for you, so the UI shows the exact URL to type in the app. **Refresh** detects it again and checks the ports.
+- **Auto IP.** The laptop's IP is detected for you, and the top bar shows whether it is on Wi-Fi or Ethernet, so the UI shows the exact URL to type in the app. **Refresh** detects it again and checks the ports.
 - **Endpoints.** Each endpoint has a method (GET, POST, PUT, PATCH, DELETE) and a name after the base path, like `activate`. Path params like `orders/:id` work too.
 - **Saved responses.** Keep several responses per endpoint and pick the one that is sent with one click. A response can be a normal HTTP response (status, headers, body) or a failure: socket timeout, connection reset, empty reply or broken JSON. Each response has its own delay.
 - **Test scenarios.** One master switch over every request of a profile: connection timeout, abort/connection reset, socket timeout, slow network, server error, empty reply, broken JSON and server offline. You can limit it to a % of requests, to the next N requests, or to chosen endpoints.

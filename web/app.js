@@ -60,6 +60,9 @@ const svg = (d, size = 16, stroke = 'currentColor') => {
 };
 const ICON_REFRESH = '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>';
 const ICON_WIFI = '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>';
+const ICON_ETH = '<rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 15v3h10v-3"/><path d="M7 7v3M10 7v3M14 7v3M17 7v3"/><path d="M12 18v3"/>';
+const ICON_NONET = '<path d="M2 2l20 20"/><path d="M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>';
+const KIND_LABEL = { wifi: 'Wi-Fi', ethernet: 'Ethernet' };
 const ICON_WARN = '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>';
 const ICON_COPY = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
 
@@ -184,7 +187,7 @@ async function refreshNet() {
     S.info = await api('POST', '/api/refresh');
     await loadProfiles();
     render();
-    toast('Wi-Fi IP: ' + S.info.ip + ' (ports checked)');
+    toast((KIND_LABEL[S.info.kind] || 'No network') + ' IP: ' + S.info.ip + ' (ports checked)');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -343,10 +346,20 @@ function renderTop() {
   return h('header', { class: 'top' },
     h('div', { class: 'brand' }, svg('<path d="M4 7h16M4 12h10M4 17h6"/><circle cx="18" cy="16" r="3"/>', 26, '#93c5fd'), h('b', {}, 'RestSim'), h('span', {}, 'Offline REST API simulator')),
     h('div', { class: 'grow' }),
-    h('div', { class: 'ippill' }, svg(ICON_WIFI, 16, '#86efac'), h('span', {}, 'Wi-Fi IP'), h('strong', { class: 'mono' }, ip), h('span', { style: 'color:#9ca3af' }, 'auto'),
-      h('button', { onclick: refreshNet, 'aria-label': 'Refresh IP and ports', title: 'Detect the Wi-Fi IP again and check ports' }, svg(ICON_REFRESH), 'Refresh')),
+    renderNetPill(ip),
     h('button', { class: 'btn ghost', onclick: () => document.getElementById('importFile').click() }, 'Import'),
     h('button', { class: 'btn ghost', onclick: exportProfile, disabled: !S.pid }, 'Export'));
+}
+
+function renderNetPill(ip) {
+  const kind = S.info && S.info.kind;
+  const icon = kind === 'wifi' ? svg(ICON_WIFI, 16, '#86efac') : kind === 'ethernet' ? svg(ICON_ETH, 16, '#86efac') : svg(ICON_NONET, 16, '#fca5a5');
+  const label = kind ? KIND_LABEL[kind] + ' IP' : 'No network found';
+  const title = kind ? `Connected by ${KIND_LABEL[kind]} (${S.info.interface})` : 'No Wi-Fi or Ethernet connection found. Only this laptop can reach the mock APIs.';
+  return h('div', { class: 'ippill', title },
+    icon, h('span', {}, label), h('strong', { class: 'mono' }, ip),
+    kind ? h('span', { style: 'color:#9ca3af' }, S.info.interface) : null,
+    h('button', { onclick: refreshNet, 'aria-label': 'Refresh IP and ports', title: 'Detect the network and IP again and check ports' }, svg(ICON_REFRESH), 'Refresh'));
 }
 
 function renderSidebar() {
@@ -376,7 +389,7 @@ function renderMain() {
 function renderProfileCard(v) {
   const p = v.profile;
   const ipOptions = [h('option', { value: 'auto' }, 'Auto: ' + (S.info ? S.info.ip : v.ip))]
-    .concat((S.info ? S.info.ips : []).map(a => h('option', { value: a.ip }, `${a.ip} (${a.interface})`)));
+    .concat((S.info ? S.info.ips : []).map(a => h('option', { value: a.ip }, `${a.ip} (${KIND_LABEL[a.kind] || ''}: ${a.interface})`)));
   if (p.ip !== 'auto' && !(S.info && S.info.ips.some(a => a.ip === p.ip))) ipOptions.push(h('option', { value: p.ip }, p.ip + ' (not found now)'));
   const ipSel = h('select', { id: 'pip', class: 'in mono', onchange: ev => { p.ip = ev.target.value; scheduleSave(); } }, ipOptions);
   ipSel.value = p.ip;
@@ -684,9 +697,12 @@ function renderConnect(v) {
   const p = v.profile, url = baseUrl(v);
   const first = p.endpoints.find(e => e.method === 'GET');
   return h('section', { class: 'card col', style: 'gap:18px;max-width:900px' },
-    h('h2', { style: 'font-size:15px' }, 'Connect an Android device over Wi-Fi'),
+    h('h2', { style: 'font-size:15px' }, 'Connect an Android device over the network'),
     h('ol', { class: 'steps' },
-      h('li', {}, 'Connect the laptop and the Android device to the same Wi-Fi network. The laptop\'s IP is ', h('strong', { class: 'mono' }, v.ip), '. If it changed, click Refresh at the top.'),
+      h('li', {}, S.info && S.info.kind === 'ethernet'
+        ? 'The laptop is on Ethernet. Connect the Android device to the Wi-Fi of the same router, so both are on one network. '
+        : 'Connect the laptop and the Android device to the same Wi-Fi network. ',
+        'The laptop\'s IP is ', h('strong', { class: 'mono' }, v.ip), '. If it changed, click Refresh at the top.'),
       h('li', {}, 'Click ', h('strong', {}, 'Start server'), ' on this profile. Allow port ', h('span', { class: 'mono' }, p.port), ' in the firewall once:',
         h('div', { class: 'small', style: 'margin-top:8px' }, 'Windows (run as Administrator):'),
         h('pre', { class: 'codeblock mono' }, `netsh advfirewall firewall add rule name="RestSim ${p.port}" dir=in action=allow protocol=TCP localport=${p.port}`),

@@ -67,8 +67,12 @@ func runUI(args []string) int {
 		return 1
 	}
 	url := uiURL(ln.Addr().String())
-	ip := netinfo.Primary(netinfo.Detect())
-	fmt.Printf("RestSim %s\n  UI:        %s\n  Wi-Fi IP:  %s\n  Profiles:  %s\nPress Ctrl+C to quit.\n", version, url, ip, st.Dir())
+	addrs := netinfo.Detect()
+	net := "none found"
+	if len(addrs) > 0 {
+		net = fmt.Sprintf("%s (%s, %s)", addrs[0].IP, map[string]string{"wifi": "Wi-Fi", "ethernet": "Ethernet"}[addrs[0].Kind], addrs[0].Interface)
+	}
+	fmt.Printf("RestSim %s\n  UI:        %s\n  Laptop IP: %s\n  Profiles:  %s\nPress Ctrl+C to quit.\n", version, url, net, st.Dir())
 	srv := &http.Server{Handler: a.Handler(web.FS), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
