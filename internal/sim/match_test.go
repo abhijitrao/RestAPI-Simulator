@@ -16,8 +16,8 @@ func TestMatch(t *testing.T) {
 	}}
 	cases := []struct {
 		method, path, want string
-		param, val      string
-		pathOnly        bool
+		param, val         string
+		pathOnly           bool
 	}{
 		{"POST", "/v1/devices/activate", "a", "", "", false},
 		{"POST", "/v1/devices/activate/", "a", "", "", false},

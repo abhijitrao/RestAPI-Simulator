@@ -296,7 +296,7 @@ func TestScenarioAbortEmptyBrokenDelay(t *testing.T) {
 		t.Fatalf("slow network: %d after %v", resp.StatusCode, time.Since(start))
 	}
 	withScenario(t, s, model.Scenario{Mode: model.ScSocketTimeout})
-	if _, err := client(200*time.Millisecond).Get(mkURL(p, "orders/1")); err == nil {
+	if _, err := client(200 * time.Millisecond).Get(mkURL(p, "orders/1")); err == nil {
 		t.Fatal("socket timeout scenario: want timeout")
 	}
 }
