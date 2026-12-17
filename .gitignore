@@ -2,3 +2,5 @@
 /restsim
 /restsim.exe
 *.tmp
+/restsim-test
+/restsim-test.exe
