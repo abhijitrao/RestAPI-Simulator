@@ -1,0 +1,38 @@
+name: Build executables
+
+# Builds restsim for Windows and Linux on every push to main, on pull requests,
+# and on demand (Actions tab > Build executables > Run workflow).
+# Download them from the run's "Artifacts" section.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build Windows and Linux packages
+        run: scripts/build.sh "$(git describe --tags --always)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: restsim-windows-amd64
+          path: dist/*windows-amd64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: restsim-linux-amd64
+          path: dist/*linux-amd64.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: restsim-linux-arm64
+          path: dist/*linux-arm64.tar.gz
+          if-no-files-found: error
