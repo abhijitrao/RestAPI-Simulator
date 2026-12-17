@@ -150,7 +150,8 @@ func TestDelay(t *testing.T) {
 }
 
 func isReset(err error) bool {
-	return errors.Is(err, syscall.ECONNRESET) || strings.Contains(err.Error(), "reset")
+	// Windows reports a TCP reset as WSAECONNRESET: "forcibly closed by the remote host".
+	return errors.Is(err, syscall.ECONNRESET) || strings.Contains(err.Error(), "reset") || strings.Contains(err.Error(), "forcibly closed")
 }
 
 func TestFailureKinds(t *testing.T) {
