@@ -109,7 +109,7 @@ func TestSwitchHTTPtoHTTPS(t *testing.T) {
 	if err := s.Update(np); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := client(2*time.Second).Get(mkURL(np, "orders/1"))
+	resp, err := client(2 * time.Second).Get(mkURL(np, "orders/1"))
 	if err != nil {
 		t.Fatal(err)
 	}
